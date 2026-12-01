@@ -1,11 +1,271 @@
 <!DOCTYPE html>
 <html lang="fr">
-<head><meta charset="UTF-8"><title>Servlets - Groupe</title></head>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supervision des serveurs</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f7;
+      --panel: #ffffff;
+      --ink: #16212b;
+      --muted: #5b6b79;
+      --line: #d9e0e6;
+      --track: #e6ebf0;
+      --accent: #0b6e8a;
+      --accent2: #5b5bd6;
+      --warn: #b45309;
+      --bad: #b42318;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f171d;
+        --panel: #16212a;
+        --ink: #e6edf2;
+        --muted: #93a4b2;
+        --line: #263543;
+        --track: #22313d;
+        --accent: #4cc2e0;
+        --accent2: #9b9bf0;
+        --warn: #f0a24b;
+        --bad: #ff7b72;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1rem; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.5;
+    }
+    a { color: inherit; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .page { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+
+    header {
+      display: flex; flex-wrap: wrap; align-items: baseline;
+      justify-content: space-between; gap: .5rem 1.5rem;
+      padding-bottom: 1rem; border-bottom: 1px solid var(--line);
+    }
+    h1 { margin: 0; font-size: 1.6rem; font-weight: 650; letter-spacing: -.01em; }
+    h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+
+    .status { font-size: .9rem; color: var(--muted); display: inline-flex; align-items: center; gap: .5rem; }
+    .status::before {
+      content: ""; width: .6rem; height: .6rem; border-radius: 50%;
+      background: var(--muted);
+    }
+    .status[data-state="on"]::before  { background: var(--accent); }
+    .status[data-state="off"]::before { background: var(--bad); }
+
+    /* Menu commun : chaque module ajoute ici son propre lien. */
+    nav ul { list-style: none; margin: 0; padding: .75rem 0; display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+    nav a { text-decoration: none; color: var(--muted); padding: .25rem 0; border-bottom: 2px solid transparent; }
+    nav a:hover { color: var(--ink); }
+    nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+
+    .gauges {
+      display: grid; gap: 1rem; margin-top: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    }
+    .panel {
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: .5rem; padding: 1rem 1.25rem;
+    }
+    .value { margin: .5rem 0 .75rem; font-size: 2.4rem; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
+    .value small { font-size: 1.1rem; font-weight: 500; color: var(--muted); margin-left: .15rem; }
+
+    .bar { height: .5rem; border-radius: 999px; background: var(--track); overflow: hidden; }
+    .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s ease; }
+    .gauge[data-level="warn"] .bar span { background: var(--warn); }
+    .gauge[data-level="bad"]  .bar span { background: var(--bad); }
+
+    .detail { margin: .75rem 0 0; font-size: .9rem; color: var(--muted); min-height: 1.35em; }
+
+    .chart { margin-top: 1rem; }
+    .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; align-items: baseline; }
+    .legend { display: flex; gap: 1rem; font-size: .9rem; color: var(--muted); }
+    .legend i { display: inline-block; width: .8rem; height: .2rem; border-radius: 2px; margin-right: .4rem; vertical-align: middle; }
+    .canvas-wrap { position: relative; height: 18rem; margin-top: .75rem; }
+    .chart-note { margin: .75rem 0 0; font-size: .9rem; color: var(--muted); }
+
+    footer { margin-top: 1rem; font-size: .85rem; color: var(--muted); }
+
+    @media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
+  </style>
+</head>
 <body>
-  <h1>Projet Servlets</h1>
-  <form action="hello" method="get">
-    <input name="nom" placeholder="Ton prénom">
-    <button type="submit">Envoyer</button>
-  </form>
+  <div class="page">
+    <header>
+      <h1>Supervision des serveurs</h1>
+      <span id="status" class="status" role="status" aria-live="polite" data-state="connecting">Connexion en cours…</span>
+    </header>
+
+    <nav aria-label="Modules">
+      <ul>
+        <li><a href="index.html" aria-current="page">Tableau de bord</a></li>
+        <!-- Chaque membre ajoute ici le lien de sa page, par exemple :
+        <li><a href="tasks.html">Tâches</a></li>
+        <li><a href="notifications.html">Notifications</a></li>
+        <li><a href="logs.html">Logs</a></li>
+        <li><a href="history.html">Historique</a></li>
+        <li><a href="servers.html">Serveurs</a></li> -->
+      </ul>
+    </nav>
+
+    <main>
+      <section class="gauges" aria-label="Mesures en direct">
+        <article class="panel gauge" id="g-cpu" data-level="ok">
+          <h2>Processeur</h2>
+          <p class="value"><span id="cpu-val">–</span><small>%</small></p>
+          <div class="bar" role="progressbar" aria-label="Utilisation du processeur" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="cpu-bar"></span></div>
+          <p class="detail" id="cpu-detail">En attente de la première mesure</p>
+        </article>
+
+        <article class="panel gauge" id="g-mem" data-level="ok">
+          <h2>Mémoire</h2>
+          <p class="value"><span id="mem-val">–</span><small>%</small></p>
+          <div class="bar" role="progressbar" aria-label="Utilisation de la mémoire" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="mem-bar"></span></div>
+          <p class="detail" id="mem-detail">En attente de la première mesure</p>
+        </article>
+
+        <article class="panel gauge" id="g-disk" data-level="ok">
+          <h2>Disque</h2>
+          <p class="value"><span id="disk-val">–</span><small>%</small></p>
+          <div class="bar" role="progressbar" aria-label="Utilisation du disque" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="disk-bar"></span></div>
+          <p class="detail" id="disk-detail">En attente de la première mesure</p>
+        </article>
+      </section>
+
+      <section class="panel chart" aria-labelledby="chart-title">
+        <div class="chart-head">
+          <h2 id="chart-title">Processeur et mémoire sur les deux dernières minutes</h2>
+          <div class="legend" aria-hidden="true">
+            <span><i style="background: var(--accent)"></i>Processeur</span>
+            <span><i style="background: var(--accent2)"></i>Mémoire</span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="chart" role="img" aria-label="Courbes de charge du processeur et de la mémoire"></canvas>
+        </div>
+        <p class="chart-note" id="chart-note" hidden>Le graphique n'a pas pu se charger (bibliothèque Chart.js indisponible). Les jauges restent à jour.</p>
+      </section>
+    </main>
+
+    <footer>Dernière mesure : <span id="last-time">aucune</span></footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      var MAX_POINTS = 60;               // 60 mesures x 2 s = 2 minutes
+      var GB = 1024 * 1024 * 1024;
+
+      function $(id) { return document.getElementById(id); }
+      function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+      function percent(used, total) { return total > 0 ? (used / total) * 100 : 0; }
+      function fmtPercent(v) { return v.toFixed(1).replace('.', ','); }
+      function fmtGB(bytes) { return (bytes / GB).toFixed(1).replace('.', ',') + ' Go'; }
+      function level(v) { return v >= 90 ? 'bad' : (v >= 70 ? 'warn' : 'ok'); }
+
+      /* ---------- Jauges ---------- */
+      function setGauge(key, value, detail) {
+        $(key + '-val').textContent = fmtPercent(value);
+        var bar = $(key + '-bar');
+        bar.style.width = Math.min(100, value) + '%';
+        bar.parentElement.setAttribute('aria-valuenow', String(Math.round(value)));
+        $('g-' + key).setAttribute('data-level', level(value));
+        $(key + '-detail').textContent = detail;
+      }
+
+      /* ---------- Graphique ---------- */
+      var chart = null;
+      if (typeof Chart !== 'undefined') {
+        Chart.defaults.color = cssVar('--muted');
+        Chart.defaults.borderColor = cssVar('--line');
+        chart = new Chart($('chart'), {
+          type: 'line',
+          data: {
+            labels: [],
+            datasets: [
+              { label: 'Processeur (%)', data: [], borderColor: cssVar('--accent'),  backgroundColor: cssVar('--accent'),  borderWidth: 2, pointRadius: 0, tension: 0.25 },
+              { label: 'Mémoire (%)',    data: [], borderColor: cssVar('--accent2'), backgroundColor: cssVar('--accent2'), borderWidth: 2, pointRadius: 0, tension: 0.25 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { min: 0, max: 100, ticks: { callback: function (v) { return v + ' %'; } } },
+              x: { ticks: { maxTicksLimit: 6, maxRotation: 0 } }
+            }
+          }
+        });
+      } else {
+        $('chart-note').hidden = false;
+      }
+
+      function addPoint(m) {
+        if (!chart) { return; }
+        chart.data.labels.push(new Date(m.timestamp).toLocaleTimeString('fr-FR'));
+        chart.data.datasets[0].data.push(m.cpuPercent);
+        chart.data.datasets[1].data.push(percent(m.memUsed, m.memTotal));
+        while (chart.data.labels.length > MAX_POINTS) {
+          chart.data.labels.shift();
+          chart.data.datasets[0].data.shift();
+          chart.data.datasets[1].data.shift();
+        }
+      }
+
+      function render(m) {
+        setGauge('cpu', m.cpuPercent, 'Charge globale du système');
+        setGauge('mem', percent(m.memUsed, m.memTotal),
+                 fmtGB(m.memUsed) + ' utilisés sur ' + fmtGB(m.memTotal));
+        setGauge('disk', percent(m.diskUsed, m.diskTotal),
+                 fmtGB(m.diskUsed) + ' utilisés sur ' + fmtGB(m.diskTotal));
+        $('last-time').textContent = new Date(m.timestamp).toLocaleTimeString('fr-FR');
+      }
+
+      /* ---------- Connexion SSE ---------- */
+      function setStatus(state, text) {
+        var el = $('status');
+        el.setAttribute('data-state', state);
+        el.textContent = text;
+      }
+
+      var source = new EventSource('metrics');
+
+      source.onopen = function () { setStatus('on', 'Connecté, mesures en direct'); };
+      source.onerror = function () { setStatus('off', 'Connexion perdue, nouvelle tentative…'); };
+
+      // Historique reçu une fois à la connexion.
+      source.addEventListener('history', function (e) {
+        var list = JSON.parse(e.data);
+        list.forEach(addPoint);
+        if (list.length) { render(list[list.length - 1]); }
+        if (chart) { chart.update(); }
+      });
+
+      // Une mesure toutes les 2 secondes.
+      source.onmessage = function (e) {
+        var m = JSON.parse(e.data);
+        render(m);
+        addPoint(m);
+        if (chart) { chart.update(); }
+      };
+
+      window.addEventListener('beforeunload', function () { source.close(); });
+    })();
+  </script>
 </body>
 </html>
