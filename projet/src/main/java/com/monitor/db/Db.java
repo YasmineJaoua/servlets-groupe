@@ -33,7 +33,12 @@ public final class Db {
             String defUrl = "jdbc:h2:file:" + home
                     + "/monitoring-db;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
             HikariConfig c = new HikariConfig();
-            c.setJdbcUrl(cfg("DB_URL", defUrl));
+            String url = cfg("DB_URL", defUrl);
+            c.setJdbcUrl(url);
+            // Sous Tomcat, DriverManager ne voit pas toujours les drivers du .war :
+            // on indique donc la classe du driver explicitement.
+            c.setDriverClassName(url.startsWith("jdbc:mysql")
+                    ? "com.mysql.cj.jdbc.Driver" : "org.h2.Driver");
             c.setUsername(cfg("DB_USER", "sa"));
             c.setPassword(cfg("DB_PASS", ""));
             c.setMaximumPoolSize(10);
