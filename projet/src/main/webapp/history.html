@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Historique – Supervision des serveurs</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root { --ink:#1b2430; --muted:#4b5563; --line:#d9dee7; --bg:#f6f8fb; --card:#fff;
+          --accent:#2457d6; --cpu:#d1365a; --mem:#1b8a6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:20px 28px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; }
+  header a { color:var(--accent); text-decoration:none; font-weight:600; margin-right:16px; }
+  main { max-width:1100px; margin:24px auto; padding:0 20px; display:grid; gap:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  .controls { display:flex; flex-wrap:wrap; gap:14px; align-items:end; }
+  label { display:block; font-size:14px; font-weight:600; color:var(--muted); margin-bottom:4px; }
+  input[type=datetime-local] { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:var(--ink); }
+  button { padding:9px 16px; border:1px solid var(--line); border-radius:8px; background:#fff;
+           font:inherit; font-weight:600; color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .speeds { display:flex; gap:6px; }
+  #status { font-weight:600; color:var(--muted); margin-left:auto; }
+  canvas { max-height:340px; }
+  ul#timeline { list-style:none; margin:0; padding:0; max-height:260px; overflow:auto; }
+  #timeline li { display:flex; gap:12px; align-items:baseline; padding:8px 0; border-bottom:1px solid var(--line); }
+  .time { font-variant-numeric:tabular-nums; color:var(--muted); min-width:84px; }
+  .tag { font-size:12px; font-weight:700; padding:2px 9px; border-radius:99px; color:#fff; }
+  .INFO { background:#4b5563; } .WARN { background:#c2570c; } .CRITICAL { background:#b4233f; }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Historique et rejeu</h1>
+  <p style="margin:6px 0 0"><a href="index.html">← Tableau de bord</a></p>
+</header>
+<main>
+  <section class="card">
+    <div class="controls">
+      <div><label for="from">Début</label><input id="from" type="datetime-local"></div>
+      <div><label for="to">Fin</label><input id="to" type="datetime-local"></div>
+      <div>
+        <label>Vitesse</label>
+        <div class="speeds" id="speeds">
+          <button data-s="1" class="on">×1</button>
+          <button data-s="5">×5</button>
+          <button data-s="10">×10</button>
+        </div>
+      </div>
+      <div>
+        <button id="play">▶ Lancer</button>
+        <button id="pause" disabled>⏸ Pause</button>
+      </div>
+      <span id="status">Prêt</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <canvas id="chart"></canvas>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 8px;font-size:18px">Frise : tâches et notifications</h2>
+    <ul id="timeline"><li class="empty">Aucun événement pour le moment.</li></ul>
+  </section>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  // Période par défaut : la dernière heure
+  const now = new Date();
+  $('to').value = toLocalInput(now);
+  $('from').value = toLocalInput(new Date(now.getTime() - 3600 * 1000));
+
+  let speed = 1, es = null, lastTs = null, endMs = null;
+
+  const chart = new Chart($('chart'), {
+    type: 'line',
+    data: { labels: [], datasets: [
+      { label: 'Processeur %', data: [], borderColor: '#d1365a', backgroundColor: '#d1365a22', tension: .25, pointRadius: 0, fill: true },
+      { label: 'Mémoire %',    data: [], borderColor: '#1b8a6b', backgroundColor: '#1b8a6b22', tension: .25, pointRadius: 0, fill: true }
+    ]},
+    options: { animation: false, scales: { y: { min: 0, max: 100 } }, plugins: { legend: { labels: { color: '#1b2430' } } } }
+  });
+
+  document.querySelectorAll('#speeds button').forEach(b => b.onclick = () => {
+    speed = Number(b.dataset.s);
+    document.querySelectorAll('#speeds button').forEach(x => x.classList.toggle('on', x === b));
+    if (es) { stopStream(); openStream(lastTs ? lastTs + 1 : null); }   // changer de vitesse en cours de route
+  });
+
+  function setStatus(t) { $('status').textContent = t; }
+  function stopStream() { if (es) { es.close(); es = null; } }
+
+  function resetView() {
+    chart.data.labels.length = 0;
+    chart.data.datasets.forEach(d => d.data.length = 0);
+    chart.update();
+    $('timeline').innerHTML = '<li class="empty">Aucun événement pour le moment.</li>';
+    lastTs = null;
+  }
+
+  function addTimeline(ev) {
+    const ul = $('timeline');
+    if (ul.firstElementChild && ul.firstElementChild.classList.contains('empty')) ul.innerHTML = '';
+    const li = document.createElement('li');
+    const kind = ev.type === 'task' ? 'Tâche' : 'Alerte';
+    li.innerHTML = `<span class="time">${new Date(ev.ts).toLocaleTimeString()}</span>` +
+                   `<span class="tag ${ev.data.level}">${ev.data.level}</span>` +
+                   `<span></span>`;
+    li.lastChild.textContent = `${kind} : ${ev.data.label}`;
+    ul.prepend(li);
+  }
+
+  function openStream(fromMs) {
+    const from = fromMs ?? new Date($('from').value).getTime();
+    endMs = new Date($('to').value).getTime();
+    if (!(from < endMs)) { setStatus('Période invalide'); return; }
+    es = new EventSource(`replay?from=${from}&to=${endMs}&speed=${speed}`);
+    setStatus('Rejeu en cours…');
+    $('play').disabled = true; $('pause').disabled = false;
+
+    es.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      lastTs = ev.ts;
+      if (ev.type === 'metric') {
+        const m = ev.data;
+        chart.data.labels.push(new Date(ev.ts).toLocaleTimeString());
+        chart.data.datasets[0].data.push(m.cpuPercent);
+        chart.data.datasets[1].data.push(m.memTotal ? (m.memUsed / m.memTotal) * 100 : 0);
+        if (chart.data.labels.length > 400) {
+          chart.data.labels.shift(); chart.data.datasets.forEach(d => d.data.shift());
+        }
+        chart.update('none');
+      } else {
+        addTimeline(ev);
+      }
+    };
+    es.addEventListener('end', () => { stopStream(); setStatus('Rejeu terminé'); $('play').disabled = false; $('pause').disabled = true; });
+    es.onerror = () => { stopStream(); setStatus('Flux interrompu (période invalide ou serveur arrêté)'); $('play').disabled = false; $('pause').disabled = true; };
+  }
+
+  $('play').onclick = () => {
+    // reprise après une pause, sinon nouveau rejeu depuis le début
+    if (lastTs && endMs && lastTs < endMs) { openStream(lastTs + 1); }
+    else { resetView(); openStream(null); }
+  };
+  $('pause').onclick = () => { stopStream(); setStatus('En pause'); $('play').disabled = false; $('pause').disabled = true; };
+  $('from').onchange = $('to').onchange = () => { stopStream(); resetView(); setStatus('Prêt'); $('play').disabled = false; $('pause').disabled = true; };
+</script>
+</body>
+</html>
