@@ -14,13 +14,13 @@ Habib Hamrouni · Mariem Hamdi · Ranim Hasni · Syrine Ghorbel · Yasmine Jaoua
 |---|---|
 | Java | 17 |
 | Maven | 3.9+ |
-| Tomcat | 9 (`javax.servlet`) — à confirmer au vote |
+| Tomcat | 10.1 (`jakarta.servlet`) |
 | IDE | libre (Eclipse, IntelliJ, VS Code) |
 
 ## Lancer le projet
 1. Cloner : `git clone <lien-du-depot>`
 2. Ouvrir le dossier `projet/` comme projet **Maven** dans ton IDE
-3. Configurer un serveur Tomcat 9 et déployer le `war`
+3. Configurer un serveur Tomcat 10.1 et déployer le `war`
 4. Ouvrir http://localhost:8080/servlets-projet/ (le chemin dépend de ta config)
 
 ## Structure
@@ -29,6 +29,7 @@ Habib Hamrouni · Mariem Hamdi · Ranim Hasni · Syrine Ghorbel · Yasmine Jaoua
 - `qcm/` : QCM de fin de séance
 - `resume/` : page résumé pour le groupe
 - `projet/` : projet Maven (servlets + sujet d'un autre groupe)
+  - Build : `cd projet && mvn clean package` → `target/monitoring.war` (contexte `/monitoring`)
 
 ## Répartition des tâches
 | Partie | Contenu | Responsable |
