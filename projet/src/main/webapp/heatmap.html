@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitoring - Heatmap</title>
+    <link rel="stylesheet" href="heatmap.css">
+    <script src="heatmap.js" defer></script>
+</head>
+<body>
+<header>
+    <h1>Server Monitoring</h1>
+    <p>Visualisation multi-serveurs — actualisation toutes les 5 secondes</p>
+    <p><a href="index.html">Retour au tableau de bord</a></p>
+</header>
+<main>
+    <section class="dashboard">
+        <h2>Carte de chaleur des serveurs</h2>
+        <p id="connection-status" role="status">Chargement…</p>
+        <div id="servers-container" aria-live="polite"></div>
+    </section>
+</main>
+<div id="server-modal" class="modal" role="dialog" aria-modal="true"
+     aria-labelledby="modal-title">
+    <div class="modal-content">
+        <button id="close-modal" class="close" type="button" aria-label="Fermer">×</button>
+        <h2 id="modal-title">Détails du serveur</h2>
+        <div id="server-details"></div>
+    </div>
+</div>
+</body>
+</html>
